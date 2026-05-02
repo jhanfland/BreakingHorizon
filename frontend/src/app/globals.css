@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+:root {
+  --neon-green: #00ff88;
+  --neon-red: #ff003c;
+  --deep-space: #070b14;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--deep-space);
+}
+
+/* Glassmorphism panel base */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  border-radius: 12px;
+}

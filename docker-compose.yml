@@ -1,0 +1,126 @@
+services:
+  # ── Data layer ────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: breaking_horizon
+      POSTGRES_USER: bh
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bh -d breaking_horizon"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── Backend services ──────────────────────────────────────────────────────
+  ingestion:
+    build:
+      context: ./backend/ingestion
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://redis:6379
+      ODDSJAM_API_KEY: ${ODDSJAM_API_KEY}
+      OPTICOPDDS_API_KEY: ${OPTICOPDDS_API_KEY}
+      BITQUERY_API_KEY: ${BITQUERY_API_KEY}
+      RUST_LOG: info
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  inference:
+    build:
+      context: ./backend/inference
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://bh:${POSTGRES_PASSWORD}@postgres:5432/breaking_horizon
+      MODEL_CHECKPOINT_DIR: /checkpoints
+    volumes:
+      - checkpoints:/checkpoints
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  rl_trainer:
+    build:
+      context: ./backend/rl_trainer
+      dockerfile: Dockerfile
+    restart: "no"
+    environment:
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://bh:${POSTGRES_PASSWORD}@postgres:5432/breaking_horizon
+      MODEL_CHECKPOINT_DIR: /checkpoints
+      TRADE_LOG_CSV: /data/uploads/trade_log.csv
+    volumes:
+      - checkpoints:/checkpoints
+      - uploads:/data/uploads
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ./backend/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://bh:${POSTGRES_PASSWORD}@postgres:5432/breaking_horizon
+      MODEL_CHECKPOINT_DIR: /checkpoints
+      JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGINS: http://localhost:3000
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Frontend ──────────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      BACKEND_API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  checkpoints:
+  uploads:
