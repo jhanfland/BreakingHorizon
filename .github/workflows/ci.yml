@@ -31,7 +31,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest
-      - run: pytest tests/ --tb=short
+      - run: pytest tests/ --tb=short -v
 
   # ── RL Trainer (Python) ───────────────────────────────────────────────
   test-rl-trainer:
@@ -45,7 +45,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest
-      - run: pytest tests/ --tb=short
+      - run: pytest tests/ --tb=short -v
 
   # ── API (Python) ──────────────────────────────────────────────────────
   test-api:
@@ -59,7 +59,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest httpx
-      - run: pytest tests/ --tb=short
+      - run: pytest tests/ --tb=short -v
 
   # ── Frontend (Node) ───────────────────────────────────────────────────
   test-frontend:

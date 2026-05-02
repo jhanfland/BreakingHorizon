@@ -1,21 +1,29 @@
 """
 RL Trainer entry point.
 
-Watches for new CSV trade logs uploaded via the API, loads them into
-the BettingEnv gymnasium environment, and runs PPO to optimise the
+Watches the `rl:jobs` Redis list for training job requests dispatched by the
+API's /tuner endpoint.  When a job arrives it loads the CSV trade log into
+the BettingEnv gymnasium environment and runs PPO to optimise the
 staking/risk policy.
 
 Updated policy checkpoints are written to MODEL_CHECKPOINT_DIR so the
 inference service can hot-reload them.
+
+Job message schema (JSON):
+    {"job_id": "<uuid>", "csv_path": "/data/uploads/<uuid>.csv"}
 """
 
+import json
 import os
-import time
 from pathlib import Path
 
+import redis
 from environment import BettingEnv
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import CheckpointCallback
+
+REDIS_JOB_KEY = "rl:jobs"
+REDIS_STATUS_KEY = "rl:job_status"
 
 
 def train(csv_path: str, checkpoint_dir: str, total_timesteps: int = 100_000) -> None:
@@ -41,7 +49,40 @@ def train(csv_path: str, checkpoint_dir: str, total_timesteps: int = 100_000) ->
     print(f"Training complete. Saved to {latest_path}")
 
 
-if __name__ == "__main__":
-    csv_path = os.environ.get("TRADE_LOG_CSV", "/data/trade_log.csv")
+def main() -> None:
+    redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379")
     checkpoint_dir = os.environ.get("MODEL_CHECKPOINT_DIR", "/checkpoints")
-    train(csv_path, checkpoint_dir)
+
+    r = redis.from_url(redis_url)
+    print(f"RL Trainer ready — waiting for jobs on '{REDIS_JOB_KEY}'")
+
+    while True:
+        # Block indefinitely until a job appears (timeout=0)
+        item = r.blpop(REDIS_JOB_KEY, timeout=0)
+        if item is None:
+            continue
+
+        _, raw = item
+        try:
+            job = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            print(f"Invalid job payload: {exc}")
+            continue
+
+        job_id = job.get("job_id", "unknown")
+        csv_path = job.get("csv_path", "")
+
+        print(f"Starting training job {job_id} with CSV: {csv_path}")
+        r.hset(REDIS_STATUS_KEY, job_id, "running")
+
+        try:
+            train(csv_path, checkpoint_dir)
+            r.hset(REDIS_STATUS_KEY, job_id, "complete")
+            print(f"Job {job_id} complete")
+        except Exception as exc:
+            r.hset(REDIS_STATUS_KEY, job_id, f"failed: {exc}")
+            print(f"Job {job_id} failed: {exc}")
+
+
+if __name__ == "__main__":
+    main()

@@ -20,6 +20,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      # init.sql runs once on first boot (when the data volume is empty)
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ports:
       - "5432:5432"
     healthcheck:
@@ -36,9 +38,12 @@ services:
     restart: unless-stopped
     environment:
       REDIS_URL: redis://redis:6379
-      ODDSJAM_API_KEY: ${ODDSJAM_API_KEY}
-      OPTICOPDDS_API_KEY: ${OPTICOPDDS_API_KEY}
-      BITQUERY_API_KEY: ${BITQUERY_API_KEY}
+      THE_ODDS_API_KEY: ${THE_ODDS_API_KEY}
+      ODDS_API_POLL_SECS: ${ODDS_API_POLL_SECS:-3600}
+      # Kalshi is optional — leave blank to disable the source
+      KALSHI_EMAIL: ${KALSHI_EMAIL:-}
+      KALSHI_PASSWORD: ${KALSHI_PASSWORD:-}
+      KALSHI_API_KEY_ID: ${KALSHI_API_KEY_ID:-}
       RUST_LOG: info
     depends_on:
       redis:
@@ -65,12 +70,11 @@ services:
     build:
       context: ./backend/rl_trainer
       dockerfile: Dockerfile
-    restart: "no"
+    restart: unless-stopped
     environment:
       REDIS_URL: redis://redis:6379
       DATABASE_URL: postgresql://bh:${POSTGRES_PASSWORD}@postgres:5432/breaking_horizon
       MODEL_CHECKPOINT_DIR: /checkpoints
-      TRADE_LOG_CSV: /data/uploads/trade_log.csv
     volumes:
       - checkpoints:/checkpoints
       - uploads:/data/uploads
